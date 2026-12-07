@@ -47,11 +47,11 @@ Beyond basic DAW transport or track creation, the core purpose is **closed-loop,
 
 - **OS:** Windows (user workspace: `C:\ANTIGRAVITY PROJS\PLUGIN REAPER`).
 - **DAW:** REAPER `7.86` x64 installed at `C:\Program Files\REAPER (x64)\reaper.exe`; user config at `%APPDATA%\REAPER`.
-- **Python Runtime:** Global `python.exe` in `PATH` is the Microsoft Store alias (`WindowsApps\python.exe`), while **`uv` / `uvx`** is installed at `C:\Users\jeff_\.local\bin\uv.exe`. Therefore:
+- **Python Runtime:** Global `python.exe` in `PATH` is the Microsoft Store alias (`WindowsApps\python.exe`), while **`uv` / `uvx`** is installed at `%USERPROFILE%\.local\bin\uv.exe`. Therefore:
   - REAPER **must not** rely on `reaper_python` / `python-reapy`.
   - The external MCP server **must** run in a `uv`-managed Python `>=3.11` environment (`uv run`).
 - **Plugins:** Strictly REAPER built-in Cockos plugins (`ReaEQ`, `ReaComp`, `ReaGate`, `ReaLimit`, `ReaXcomp`, `ReaDelay`, `ReaVerbate`, `ReaPitch`, `ReaTune`) and stock REAPER JSFX.
-- **MCP Host:** Antigravity IDE/CLI configured via `C:\Users\jeff_\.gemini\config\mcp_config.json` (`stdio` transport).
+- **MCP Host:** Antigravity IDE/CLI configured via `%USERPROFILE%\.gemini\config\mcp_config.json` (`stdio` transport).
 
 ---
 
@@ -205,7 +205,7 @@ Grouped cleanly so Gemini's tool budget stays lean and unambiguous:
    - `pyproject.toml` (`uv` project, Python `>=3.11`, dependencies: `mcp>=1.6.0,<2`, `numpy`, `scipy`, `soundfile`, `pyloudnorm`; dev: `pytest`).
    - `reaper_bridge/reaper_mcp_bridge.lua` — Pure Lua 5.4 in-DAW daemon.
    - `src/reaper_gemini_mcp/` — Modular Python MCP server (`server.py`, `ipc_client.py`, `dsp_analyzer.py`, `fx_models.py`, `tools_*.py`).
-   - `scripts/setup_reaper.py` — Installs `reaper_mcp_bridge.lua` into `%APPDATA%\REAPER\Scripts\ReaperGeminiMCP\`, registers it in `reaper-kb.ini` so it appears directly in REAPER's Action List without manual browsing, and configures `C:\Users\jeff_\.gemini\config\mcp_config.json` safely (preserving existing MCP servers!).
+   - `scripts/setup_reaper.py` — Installs `reaper_mcp_bridge.lua` into `%APPDATA%\REAPER\Scripts\ReaperGeminiMCP\`, registers it in `reaper-kb.ini` so it appears directly in REAPER's Action List without manual browsing, and configures `%USERPROFILE%\.gemini\config\mcp_config.json` safely (preserving existing MCP servers!).
    - `.agents/skills/reaper-mix-engineer/SKILL.md` — Workflow guide teaching Gemini how to diagnose tracks, apply conservative musical moves, level-match, unmask tracks, and verify post-FX deltas.
    - `tests/` — Unit tests for DSP accuracy (synthetic signals with known resonances, noise floor, LUFS, clipping, crest factor), IPC protocol + fake Lua bridge simulator, and live integration smoke test against REAPER 7.86.
 
@@ -216,4 +216,4 @@ Grouped cleanly so Gemini's tool budget stays lean and unambiguous:
 - Exact module decomposition inside `src/reaper_gemini_mcp/` and helper structure inside `reaper_mcp_bridge.lua`.
 - Specific FFT window parameters, Savitzky-Golay smoothing bandwidths, and numerical tolerances in `dsp_analyzer.py` (verified via synthetic audio unit tests).
 - Minimal JSON parser/serializer implementation embedded directly inside `reaper_mcp_bridge.lua` so the Lua script remains a single zero-dependency file.
-- Merging the new `"reaper-gemini"` entry into `C:\Users\jeff_\.gemini\config\mcp_config.json` without overwriting any existing servers.
+- Merging the new `"reaper-gemini"` entry into `%USERPROFILE%\.gemini\config\mcp_config.json` without overwriting any existing servers.

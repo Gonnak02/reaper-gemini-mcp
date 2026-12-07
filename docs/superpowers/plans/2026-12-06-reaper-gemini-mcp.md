@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - **OS & Paths:** Windows; workspace at `C:\ANTIGRAVITY PROJS\PLUGIN REAPER`; handle spaces and UTF-8 accented characters in all paths.
-- **Python Execution:** Never invoke bare `python` (maps to `WindowsApps\python.exe` stub). Always run Python and tests via `C:\Users\jeff_\.local\bin\uv.exe` (`uv sync`, `uv run pytest`, `uv run reaper-gemini-mcp`).
+- **Python Execution:** Never invoke bare `python` (maps to `WindowsApps\python.exe` stub). Always run Python and tests via `%USERPROFILE%\.local\bin\uv.exe` (`uv sync`, `uv run pytest`, `uv run reaper-gemini-mcp`).
 - **REAPER Runtime:** REAPER `7.86` x64 (`C:\Program Files\REAPER (x64)\reaper.exe`, config `%APPDATA%\REAPER`). Zero reliance on `python-reapy`, `reaper_python`, `LuaSocket`, or compiled C++ DLLs.
 - **Plugins Allowed:** 100% native Cockos plugins (`ReaEQ`, `ReaComp`, `ReaGate`, `ReaLimit`, `ReaXcomp`, `ReaDelay`, `ReaVerbate`, `ReaPitch`, `ReaTune`) and stock REAPER JSFX only.
 - **JSON Safety:** Sanitize all `NaN` / `Infinity` floats before serializing JSON on both Python and Lua sides; silence floors clamp to `-120.0` dB.
@@ -131,7 +131,7 @@ def test_bridge_error_raises_command_error(tmp_path):
 
 - [ ] **Step 3: Run `pytest` to verify failure**
 
-Run: `C:\Users\jeff_\.local\bin\uv.exe run pytest tests/test_ipc_client.py -v`
+Run: `%USERPROFILE%\.local\bin\uv.exe run pytest tests/test_ipc_client.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'reaper_gemini_mcp.ipc_client'`
 
 - [ ] **Step 4: Implement `src/reaper_gemini_mcp/ipc_client.py`**
@@ -140,7 +140,7 @@ Implement `IPCClient`, `BridgeNotRunningError`, `BridgeCommandError`, atomic `.t
 
 - [ ] **Step 5: Run `pytest` to verify pass**
 
-Run: `C:\Users\jeff_\.local\bin\uv.exe run pytest tests/test_ipc_client.py -v`
+Run: `%USERPROFILE%\.local\bin\uv.exe run pytest tests/test_ipc_client.py -v`
 Expected: PASS (3 passed)
 
 - [ ] **Step 6: Commit**
@@ -266,7 +266,7 @@ def test_compare_pre_post_analysis_delta():
 
 - [ ] **Step 2: Run `pytest` to verify failure**
 
-Run: `C:\Users\jeff_\.local\bin\uv.exe run pytest tests/test_dsp_analyzer.py -v`
+Run: `%USERPROFILE%\.local\bin\uv.exe run pytest tests/test_dsp_analyzer.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'reaper_gemini_mcp.dsp_analyzer'`
 
 - [ ] **Step 3: Implement `src/reaper_gemini_mcp/dsp_analyzer.py`**
@@ -275,7 +275,7 @@ Use `scipy.signal.resample_poly(x, 4, 1)` for 4x True Peak, `pyloudnorm.Meter(sr
 
 - [ ] **Step 4: Run `pytest` to verify pass**
 
-Run: `C:\Users\jeff_\.local\bin\uv.exe run pytest tests/test_dsp_analyzer.py -v`
+Run: `%USERPROFILE%\.local\bin\uv.exe run pytest tests/test_dsp_analyzer.py -v`
 Expected: PASS (5 passed)
 
 - [ ] **Step 5: Commit**
@@ -366,7 +366,7 @@ def test_reaeq_and_readelay_payload_validation():
 
 - [ ] **Step 2: Run `pytest` to verify failure**
 
-Run: `C:\Users\jeff_\.local\bin\uv.exe run pytest tests/test_fx_models.py -v`
+Run: `%USERPROFILE%\.local\bin\uv.exe run pytest tests/test_fx_models.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'reaper_gemini_mcp.fx_models'`
 
 - [ ] **Step 3: Implement `src/reaper_gemini_mcp/fx_models.py`**
@@ -375,7 +375,7 @@ Implement the exact verified REAPER 7.86 unit conversions, `bisect_monotonic_par
 
 - [ ] **Step 4: Run `pytest` to verify pass**
 
-Run: `C:\Users\jeff_\.local\bin\uv.exe run pytest tests/test_fx_models.py -v`
+Run: `%USERPROFILE%\.local\bin\uv.exe run pytest tests/test_fx_models.py -v`
 Expected: PASS (3 passed)
 
 - [ ] **Step 5: Commit**
@@ -415,7 +415,7 @@ Create `FakeReaperBridge` running a background responder thread on `tmp_path` IP
 
 - [ ] **Step 2: Run `pytest` to verify failure**
 
-Run: `C:\Users\jeff_\.local\bin\uv.exe run pytest tests/test_mcp_server.py -v`
+Run: `%USERPROFILE%\.local\bin\uv.exe run pytest tests/test_mcp_server.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'reaper_gemini_mcp.server'`
 
 - [ ] **Step 3: Implement `src/reaper_gemini_mcp/server.py`**
@@ -424,7 +424,7 @@ Implement `create_mcp_server` and all 28 `@mcp.tool()` functions with concise do
 
 - [ ] **Step 4: Run `pytest` to verify pass**
 
-Run: `C:\Users\jeff_\.local\bin\uv.exe run pytest tests/test_mcp_server.py -v`
+Run: `%USERPROFILE%\.local\bin\uv.exe run pytest tests/test_mcp_server.py -v`
 Expected: PASS
 
 - [ ] **Step 5: Commit**
@@ -459,7 +459,7 @@ Write tests verifying:
 
 - [ ] **Step 2: Run `pytest` to verify failure**
 
-Run: `C:\Users\jeff_\.local\bin\uv.exe run pytest tests/test_lua_bridge.py -v`
+Run: `%USERPROFILE%\.local\bin\uv.exe run pytest tests/test_lua_bridge.py -v`
 Expected: FAIL (`reaper_mcp_bridge.lua` does not exist yet)
 
 - [ ] **Step 3: Implement `reaper_bridge/reaper_mcp_bridge.lua`**
@@ -473,7 +473,7 @@ Implement the complete single-file Lua 5.4 daemon:
 
 - [ ] **Step 4: Run `pytest` to verify pass**
 
-Run: `C:\Users\jeff_\.local\bin\uv.exe run pytest tests/test_lua_bridge.py -v`
+Run: `%USERPROFILE%\.local\bin\uv.exe run pytest tests/test_lua_bridge.py -v`
 Expected: PASS
 
 - [ ] **Step 5: Commit**
@@ -494,7 +494,7 @@ git commit -m "feat(lua-bridge): implement native REAPER 7.86 Lua 5.4 IPC daemon
 - Test: `tests/test_setup_reaper.py`
 
 **Interfaces:**
-- Consumes: `reaper_bridge/reaper_mcp_bridge.lua` (Task 5), workspace path, REAPER `%APPDATA%\REAPER` path, Antigravity `C:\Users\jeff_\.gemini\config\mcp_config.json` path.
+- Consumes: `reaper_bridge/reaper_mcp_bridge.lua` (Task 5), workspace path, REAPER `%APPDATA%\REAPER` path, Antigravity `%USERPROFILE%\.gemini\config\mcp_config.json` path.
 - Produces:
   - `install_lua_bridge(reaper_resource_dir: Path, register_startup: bool = False) -> dict` (copies `reaper_mcp_bridge.lua` to `Scripts/ReaperGeminiMCP/reaper_mcp_bridge.lua` and idempotently adds `SCR 4 0 RS_reaper_gemini_mcp_bridge "Custom: Reaper Gemini MCP Bridge (Start/Stop)" "ReaperGeminiMCP/reaper_mcp_bridge.lua"` to `reaper-kb.ini`).
   - `configure_antigravity_mcp(mcp_config_path: Path, project_dir: Path, uv_exe: Path) -> dict` (merges `"reaper-gemini"` stdio server entry using `uv.exe --directory <project_dir> run reaper-gemini-mcp` while preserving all existing `mcpServers`).
@@ -546,7 +546,7 @@ def test_install_lua_bridge_is_idempotent_on_reaper_kb_ini(tmp_path):
 
 - [ ] **Step 2: Run `pytest` to verify failure**
 
-Run: `C:\Users\jeff_\.local\bin\uv.exe run pytest tests/test_setup_reaper.py -v`
+Run: `%USERPROFILE%\.local\bin\uv.exe run pytest tests/test_setup_reaper.py -v`
 Expected: FAIL (`scripts/setup_reaper.py` not found)
 
 - [ ] **Step 3: Implement `scripts/setup_reaper.py`, `.agents/skills/reaper-mix-engineer/SKILL.md`, and `README.md`**
@@ -559,12 +559,12 @@ Expected: FAIL (`scripts/setup_reaper.py` not found)
 
 - [ ] **Step 4: Run full test suite and MCP protocol handshake smoke test**
 
-Run: `C:\Users\jeff_\.local\bin\uv.exe run pytest -v`
+Run: `%USERPROFILE%\.local\bin\uv.exe run pytest -v`
 Expected: PASS (all unit + integration tests green)
 
-- [ ] **Step 5: Run `scripts/setup_reaper.py` to install the Lua bridge into `%APPDATA%\REAPER` and register `reaper-gemini` in `C:\Users\jeff_\.gemini\config\mcp_config.json`**
+- [ ] **Step 5: Run `scripts/setup_reaper.py` to install the Lua bridge into `%APPDATA%\REAPER` and register `reaper-gemini` in `%USERPROFILE%\.gemini\config\mcp_config.json`**
 
-Run: `C:\Users\jeff_\.local\bin\uv.exe run python scripts/setup_reaper.py` (with `BypassSandbox: true` if writing outside workspace to `%APPDATA%\REAPER` and `~/.gemini/config/mcp_config.json`).
+Run: `%USERPROFILE%\.local\bin\uv.exe run python scripts/setup_reaper.py` (with `BypassSandbox: true` if writing outside workspace to `%APPDATA%\REAPER` and `~/.gemini/config/mcp_config.json`).
 Expected: Bridge copied to `%APPDATA%\REAPER\Scripts\ReaperGeminiMCP\reaper_mcp_bridge.lua` and `reaper-gemini` registered in `mcp_config.json`.
 
 - [ ] **Step 6: Commit**

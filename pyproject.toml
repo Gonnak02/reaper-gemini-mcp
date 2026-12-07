@@ -3,7 +3,9 @@ name = "reaper-gemini-mcp"
 version = "0.1.0"
 description = "Bidirectional MCP connector and acoustic DSP mix assistant for REAPER 7.86 using native tools"
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.11"
+keywords = ["mcp", "reaper", "gemini", "daw", "audio", "dsp", "mixing", "reascript", "lua"]
 dependencies = [
     "mcp>=1.6.0,<2",
     "numpy>=1.26.0",
@@ -11,6 +13,11 @@ dependencies = [
     "soundfile>=0.12.1",
     "pyloudnorm>=0.1.1",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Gonnak02/reaper-gemini-mcp"
+Repository = "https://github.com/Gonnak02/reaper-gemini-mcp"
+Issues = "https://github.com/Gonnak02/reaper-gemini-mcp/issues"
 
 [project.scripts]
 reaper-gemini-mcp = "reaper_gemini_mcp.server:main"

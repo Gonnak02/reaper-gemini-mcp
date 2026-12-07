@@ -30,12 +30,15 @@ Conector **Model Context Protocol (MCP)** bidirecional e motor de **Engenharia A
 ### 1. Instalar o Bridge no REAPER e Registrar no Antigravity
 Execute:
 ```powershell
-C:\Users\jeff_\.local\bin\uv.exe run python scripts/setup_reaper.py
+git clone https://github.com/Gonnak02/reaper-gemini-mcp.git
+cd reaper-gemini-mcp
+uv sync
+uv run python scripts/setup_reaper.py
 ```
 O instalador automaticamente:
 - Copia `reaper_mcp_bridge.lua` para `%APPDATA%\REAPER\Scripts\ReaperGeminiMCP\reaper_mcp_bridge.lua`
 - Registra a ação **`Custom: Reaper Gemini MCP Bridge (Start/Stop)`** no `reaper-kb.ini` do REAPER
-- Registra o servidor **`reaper-gemini`** em `C:\Users\jeff_\.gemini\config\mcp_config.json` (preservando seus outros servidores MCP)
+- Registra o servidor **`reaper-gemini`** em `~/.gemini/config/mcp_config.json` (preservando seus outros servidores MCP)
 - Sincroniza a skill `reaper-mix-engineer` globalmente em `~/.gemini/config/skills/`
 
 ### 2. Ativar no REAPER 7.86
