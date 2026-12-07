@@ -1,0 +1,19 @@
+# Reference clones and downloaded docs (local research only)
+refs/
+
+# Superpowers execution scratch
+.superpowers/
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Temporary IPC / test artifacts
+.ipc_test/
+*.tmp
