@@ -115,3 +115,33 @@ def test_analyze_mix_masking_and_fx_tools(live_env):
     snap_res = _call_tool(mcp, "mix_snapshot", {"action": "save", "name": "Mix V1"})
     assert snap_res["ok"] is True
     assert "Mix V1" in snap_res["data"]["snapshots"]
+
+
+def test_stdio_subprocess_handshake(tmp_path):
+    """Spawn the real reaper-gemini-mcp console script over stdio and verify JSON-RPC handshake."""
+    import sys
+    from pathlib import Path
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    exe = Path(sys.executable).parent / "reaper-gemini-mcp.exe"
+    assert exe.exists(), f"Expected console script at {exe}"
+
+    async def _probe():
+        params = StdioServerParameters(
+            command=str(exe),
+            args=[],
+            env={"REAPER_MCP_IPC_DIR": str(tmp_path / "ipc_sub")},
+        )
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                tools_resp = await session.list_tools()
+                names = {t.name for t in tools_resp.tools}
+                assert names == EXPECTED_28_TOOLS
+                status_resp = await session.call_tool("reaper_status", {})
+                payload = json.loads(status_resp.content[0].text)
+                assert payload["ok"] is True
+                assert payload["connected"] is False
+
+    asyncio.run(_probe())
