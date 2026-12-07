@@ -146,7 +146,7 @@ Expected: PASS (3 passed)
 - [ ] **Step 6: Commit**
 
 ```powershell
-git add .gitignore pyproject.toml uv.lock src/reaper_gemini_mcp/__init__.py src/reaper_gemini_mcp/ipc_client.py tests/test_ipc_client.py docs/ ANALISE_PROJETOS_REAPER_MCP.md DOCUMENTACAO_REAPER_SDK_E_REASCRIPT.md
+git add .gitignore pyproject.toml uv.lock src/reaper_gemini_mcp/__init__.py src/reaper_gemini_mcp/ipc_client.py tests/test_ipc_client.py docs/ REAPER_MCP_PROJECTS_ANALYSIS.md REAPER_SDK_AND_REASCRIPT_DOCS.md
 git commit -m "feat(ipc): bootstrap project and implement atomic file-queue IPC client"
 ```
 
@@ -555,7 +555,7 @@ Expected: FAIL (`scripts/setup_reaper.py` not found)
 2. Create `.agents/skills/reaper-mix-engineer/SKILL.md` instructing Gemini on the exact mixing workflow:
    - Never guess EQ/Comp/Gate settings without calling `analyze_track(stage="pre_fx")` first.
    - Signal chain order: Polarity/Gain Staging -> `ReaGate` (only when `gate_status != "clean_digital_silence"`) -> Subtractive `ReaEQ` (HPF + narrowband resonances) -> `ReaComp` (calibrated to crest factor & transients, `auto_makeup=False`, manual `wet_gain_db` compensation) -> Tonal `ReaEQ` -> Cross-track unmasking (`analyze_mix_masking` + complementary EQ or `ReaComp` 3/4 sidechain) -> Aux FX Return Buses (`create_fx_return_bus` with `ReaVerbate`/`ReaDelay`) -> Master `ReaLimit` -> Closed-loop verification (`analyze_track(stage="both")` / `analyze_master`) & `mix_snapshot` A/B save.
-3. Create concise `README.md` in Portuguese documenting setup, usage in Antigravity + REAPER, and all 28 tools.
+3. Create concise `README.md` in English documenting setup, usage in Antigravity + REAPER, and all 28 tools.
 
 - [ ] **Step 4: Run full test suite and MCP protocol handshake smoke test**
 
