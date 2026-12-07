@@ -364,9 +364,7 @@ function Bridge.bisect_display(tr, fx, param_idx, target_num, iterations)
   local v1 = parse_display_number(s1)
 
   if v0 == nil or v1 == nil then
-    reaper.TrackFX_SetParamNormalized(tr, fx, param_idx, math.max(0.0, math.min(1.0, target_num)))
-    local _, disp = reaper.TrackFX_GetFormattedParamValue(tr, fx, param_idx, "")
-    return disp
+    error("Parameter " .. tostring(param_idx) .. " has non-numeric formatted display ('" .. tostring(s0) .. "' .. '" .. tostring(s1) .. "'); use normalized or raw instead of target_display.")
   end
 
   local ascending = (v1 >= v0)
@@ -383,7 +381,10 @@ function Bridge.bisect_display(tr, fx, param_idx, target_num, iterations)
     for _ = 1, iters do
       local mid = 0.5 * (lo + hi)
       local _, sm = reaper.TrackFX_FormatParamValueNormalized(tr, fx, param_idx, mid, "")
-      local vm = parse_display_number(sm) or v0
+      local vm = parse_display_number(sm)
+      if vm == nil then
+        vm = 0.5 * (v0 + v1)
+      end
       if ascending then
         if vm < target_num then
           lo = mid
@@ -458,14 +459,18 @@ end
 
 local function find_or_add_fx(tr, fx_name, fx_index_opt)
   local cnt = reaper.TrackFX_GetCount(tr)
+  local needle = fx_name:lower()
   if fx_index_opt ~= nil then
     local idx = math.floor(tonumber(fx_index_opt))
     if idx < 0 or idx >= cnt then
       error("fx_index " .. tostring(idx) .. " out of range (track has " .. tostring(cnt) .. " FX)")
     end
+    local _, cur_nm = reaper.TrackFX_GetFXName(tr, idx, "")
+    if not cur_nm or not cur_nm:lower():find(needle, 1, true) then
+      error("fx_index " .. tostring(idx) .. " contains '" .. tostring(cur_nm) .. "', expected '" .. fx_name .. "'")
+    end
     return idx, false
   end
-  local needle = fx_name:lower()
   for i = 0, cnt - 1 do
     local _, nm = reaper.TrackFX_GetFXName(tr, i, "")
     if nm and nm:lower():find(needle, 1, true) then
@@ -649,6 +654,10 @@ local RENDER_NUM_KEYS = {
   "RENDER_CHANNELS",
   "RENDER_ADDTOPROJ",
   "RENDER_TAILFLAG",
+  "RENDER_TAILMS",
+  "RENDER_DITHER",
+  "RENDER_NORMALIZE",
+  "RENDER_NORMALIZE_TARGET",
 }
 
 local function snapshot_render_settings()
@@ -727,15 +736,36 @@ local function execute_render_guarded(opts)
     reaper.GetSetProjectInfo(0, "RENDER_CHANNELS", 2, true)
     reaper.GetSetProjectInfo(0, "RENDER_ADDTOPROJ", 0, true)
     reaper.GetSetProjectInfo(0, "RENDER_TAILFLAG", 0, true)
-    if opts.sample_rate and opts.sample_rate > 0 then
-      reaper.GetSetProjectInfo(0, "RENDER_SRATE", opts.sample_rate, true)
+    reaper.GetSetProjectInfo(0, "RENDER_DITHER", 0, true)
+    reaper.GetSetProjectInfo(0, "RENDER_SRATE", (opts.sample_rate and opts.sample_rate > 0) and opts.sample_rate or 0, true)
+
+    if opts.normalize_lufs ~= nil then
+      reaper.GetSetProjectInfo(0, "RENDER_NORMALIZE", 1, true)
+      reaper.GetSetProjectInfo(0, "RENDER_NORMALIZE_TARGET", db_to_linear(tonumber(opts.normalize_lufs)), true)
+    else
+      reaper.GetSetProjectInfo(0, "RENDER_NORMALIZE", 0, true)
     end
 
-    if opts.start_sec ~= nil and opts.end_sec ~= nil and opts.end_sec > opts.start_sec then
+    -- Clear active solos across all tracks during isolated stem or master renders (restored via snap)
+    local t_cnt = reaper.CountTracks(0)
+    for ti = 0, t_cnt - 1 do
+      local t_obj = reaper.GetTrack(0, ti)
+      reaper.SetMediaTrackInfo_Value(t_obj, "I_SOLO", 0)
+    end
+
+    if opts.start_sec ~= nil or opts.end_sec ~= nil then
+      local s_pos = tonumber(opts.start_sec)
+      local e_pos = tonumber(opts.end_sec)
+      if not s_pos or not e_pos or e_pos <= s_pos or s_pos < 0 then
+        error("Invalid custom render range: require 0 <= start_sec < end_sec")
+      end
       reaper.GetSetProjectInfo(0, "RENDER_BOUNDSFLAG", 0, true)
-      reaper.GetSetProjectInfo(0, "RENDER_STARTPOS", opts.start_sec, true)
-      reaper.GetSetProjectInfo(0, "RENDER_ENDPOS", opts.end_sec, true)
+      reaper.GetSetProjectInfo(0, "RENDER_STARTPOS", s_pos, true)
+      reaper.GetSetProjectInfo(0, "RENDER_ENDPOS", e_pos, true)
     elseif opts.bounds == "time_selection" then
+      if snap.ts_end <= snap.ts_start then
+        error("bounds='time_selection' requested, but project has no active time selection")
+      end
       reaper.GetSetProjectInfo(0, "RENDER_BOUNDSFLAG", 2, true)
     else
       reaper.GetSetProjectInfo(0, "RENDER_BOUNDSFLAG", 1, true)
@@ -830,11 +860,15 @@ function HANDLERS.manage_project(params)
     if not params.path or params.path == "" then
       error("path is required to open a project")
     end
-    reaper.Main_openProject(params.path)
+    if reaper.IsProjectDirty(0) ~= 0 and not params.discard_unsaved then
+      error("Current project has unsaved changes; call manage_project(action='save') first before opening another project.")
+    end
+    local open_target = params.discard_unsaved and ("noprompt:" .. params.path) or params.path
+    reaper.Main_openProject(open_target)
     return { action = "open", path = params.path }
   elseif act == "save" then
     if params.path and params.path ~= "" then
-      reaper.Main_SaveProjectEx(0, params.path, 0)
+      reaper.Main_SaveProjectEx(0, params.path, 8)
     else
       reaper.Main_SaveProject(0, false)
     end
@@ -914,12 +948,8 @@ function HANDLERS.mix_snapshot(params)
     reaper.SetProjExtState(0, section, "_index", Bridge.json_encode(names_tbl))
     return { action = "delete", deleted = snap_name }
   elseif act == "save" then
-    local state = { tracks = {} }
-    local cnt = reaper.CountTracks(0)
-    for i = 0, cnt - 1 do
-      local tr = reaper.GetTrack(0, i)
-      local guid = reaper.GetTrackGUID(tr)
-      local fx_snap = {}
+    local function capture_track_state(tr)
+      local fx_snap = make_array({})
       local fxc = reaper.TrackFX_GetCount(tr)
       for f = 0, fxc - 1 do
         local pvals = make_array({})
@@ -927,12 +957,21 @@ function HANDLERS.mix_snapshot(params)
         for p = 0, pc - 1 do
           pvals[p + 1] = reaper.TrackFX_GetParam(tr, f, p)
         end
-        fx_snap[tostring(f)] = {
+        local eq_bands = {}
+        for slot = 0, 23 do
+          local ok_bt, bt_str = reaper.TrackFX_GetNamedConfigParm(tr, f, "BANDTYPE" .. tostring(slot))
+          local ok_be, be_str = reaper.TrackFX_GetNamedConfigParm(tr, f, "BANDENABLED" .. tostring(slot))
+          if not ok_bt then break end
+          eq_bands[tostring(slot)] = { bt = bt_str, en = ok_be and be_str or "1" }
+        end
+        fx_snap[f + 1] = {
+          fx_guid = reaper.TrackFX_GetFXGUID(tr, f) or "",
           enabled = reaper.TrackFX_GetEnabled(tr, f),
           params = pvals,
+          eq_bands = eq_bands,
         }
       end
-      state.tracks[guid] = {
+      return {
         vol = reaper.GetMediaTrackInfo_Value(tr, "D_VOL"),
         pan = reaper.GetMediaTrackInfo_Value(tr, "D_PAN"),
         width = reaper.GetMediaTrackInfo_Value(tr, "D_WIDTH"),
@@ -941,6 +980,13 @@ function HANDLERS.mix_snapshot(params)
         phase = reaper.GetMediaTrackInfo_Value(tr, "B_PHASE"),
         fx = fx_snap,
       }
+    end
+
+    local state = { tracks = {}, master = capture_track_state(reaper.GetMasterTrack(0)) }
+    local cnt = reaper.CountTracks(0)
+    for i = 0, cnt - 1 do
+      local tr = reaper.GetTrack(0, i)
+      state.tracks[reaper.GetTrackGUID(tr)] = capture_track_state(tr)
     end
     reaper.SetProjExtState(0, section, "snap_" .. snap_name, Bridge.json_encode(state))
     names_tbl[snap_name] = true
@@ -958,7 +1004,53 @@ function HANDLERS.mix_snapshot(params)
     end
     local state = Bridge.json_decode(raw)
     return with_undo("Restore Mix Snapshot: " .. snap_name, function()
+      local function apply_track_state(tr, ts, is_master)
+        reaper.SetMediaTrackInfo_Value(tr, "D_VOL", ts.vol)
+        reaper.SetMediaTrackInfo_Value(tr, "D_PAN", ts.pan)
+        if not is_master then
+          reaper.SetMediaTrackInfo_Value(tr, "D_WIDTH", ts.width)
+          reaper.SetMediaTrackInfo_Value(tr, "B_MUTE", ts.mute)
+          reaper.SetMediaTrackInfo_Value(tr, "I_SOLO", ts.solo)
+          reaper.SetMediaTrackInfo_Value(tr, "B_PHASE", ts.phase)
+        end
+        if ts.fx then
+          local by_guid = {}
+          for idx_s = 1, #ts.fx do
+            local entry = ts.fx[idx_s]
+            if entry and entry.fx_guid and entry.fx_guid ~= "" then
+              by_guid[entry.fx_guid] = entry
+            end
+          end
+          local fxc = reaper.TrackFX_GetCount(tr)
+          for f = 0, fxc - 1 do
+            local cur_guid = reaper.TrackFX_GetFXGUID(tr, f) or ""
+            local fs = by_guid[cur_guid]
+            if fs then
+              reaper.TrackFX_SetEnabled(tr, f, fs.enabled and true or false)
+              if fs.eq_bands then
+                for slot_k, eb in pairs(fs.eq_bands) do
+                  reaper.TrackFX_SetNamedConfigParm(tr, f, "BANDTYPE" .. slot_k, tostring(eb.bt))
+                  reaper.TrackFX_SetNamedConfigParm(tr, f, "BANDENABLED" .. slot_k, tostring(eb.en))
+                end
+              end
+              if fs.params then
+                local cur_pc = reaper.TrackFX_GetNumParams(tr, f)
+                for p = 1, math.min(#fs.params, cur_pc) do
+                  reaper.TrackFX_SetParam(tr, f, p - 1, fs.params[p])
+                end
+              end
+            else
+              -- FX was added after the snapshot was saved: bypass it cleanly for true A/B
+              reaper.TrackFX_SetEnabled(tr, f, false)
+            end
+          end
+        end
+      end
+
       local restored = 0
+      if state.master then
+        apply_track_state(reaper.GetMasterTrack(0), state.master, true)
+      end
       local cnt = reaper.CountTracks(0)
       for i = 0, cnt - 1 do
         local tr = reaper.GetTrack(0, i)
@@ -966,26 +1058,7 @@ function HANDLERS.mix_snapshot(params)
         local ts = state.tracks and state.tracks[guid]
         if ts then
           restored = restored + 1
-          reaper.SetMediaTrackInfo_Value(tr, "D_VOL", ts.vol)
-          reaper.SetMediaTrackInfo_Value(tr, "D_PAN", ts.pan)
-          reaper.SetMediaTrackInfo_Value(tr, "D_WIDTH", ts.width)
-          reaper.SetMediaTrackInfo_Value(tr, "B_MUTE", ts.mute)
-          reaper.SetMediaTrackInfo_Value(tr, "I_SOLO", ts.solo)
-          reaper.SetMediaTrackInfo_Value(tr, "B_PHASE", ts.phase)
-          if ts.fx then
-            local fxc = reaper.TrackFX_GetCount(tr)
-            for f = 0, fxc - 1 do
-              local fs = ts.fx[tostring(f)]
-              if fs then
-                reaper.TrackFX_SetEnabled(tr, f, fs.enabled and true or false)
-                if fs.params then
-                  for p = 1, #fs.params do
-                    reaper.TrackFX_SetParam(tr, f, p - 1, fs.params[p])
-                  end
-                end
-              end
-            end
-          end
+          apply_track_state(tr, ts, false)
         end
       end
       return { action = "load", loaded = snap_name, tracks_restored = restored }
@@ -1012,7 +1085,9 @@ function HANDLERS.create_track(params)
     end
     if params.folder_parent_track ~= nil then
       local parent_tr, parent_idx1 = resolve_track(params.folder_parent_track)
-      reaper.SetMediaTrackInfo_Value(parent_tr, "I_FOLDERDEPTH", 1)
+      if parent_tr == reaper.GetMasterTrack(0) then
+        error("Master track cannot be used as folder_parent_track")
+      end
       reaper.SetOnlyTrackSelected(tr)
       reaper.ReorderSelectedTracks(parent_idx1, 1)
     end
@@ -1034,17 +1109,18 @@ function HANDLERS.create_tracks_batch(params)
         reaper.SetMediaTrackInfo_Value(tr, "I_CUSTOMCOLOR", col)
       end
       created[#created + 1] = { index = idx0 + 1, name = tostring(spec.name or "Track") }
+      local last_leaf = tr
       if spec.children and #spec.children > 0 then
         reaper.SetMediaTrackInfo_Value(tr, "I_FOLDERDEPTH", 1)
         for c = 1, #spec.children do
-          local child_tr = insert_spec(spec.children[c])
-          if c == #spec.children then
-            local cur_d = reaper.GetMediaTrackInfo_Value(child_tr, "I_FOLDERDEPTH")
-            reaper.SetMediaTrackInfo_Value(child_tr, "I_FOLDERDEPTH", cur_d - 1)
-          end
+          last_leaf = insert_spec(spec.children[c])
         end
+        local cur_d = reaper.GetMediaTrackInfo_Value(last_leaf, "I_FOLDERDEPTH")
+        reaper.SetMediaTrackInfo_Value(last_leaf, "I_FOLDERDEPTH", cur_d - 1)
+      elseif spec.is_folder then
+        reaper.SetMediaTrackInfo_Value(tr, "I_FOLDERDEPTH", 1)
       end
-      return tr
+      return last_leaf
     end
     for i = 1, #params.tracks do
       insert_spec(params.tracks[i])
@@ -1116,6 +1192,9 @@ local function ensure_send(src_tr, dst_tr, vol_db, pan, mode_str, is_sidechain)
   end
   if send_idx == nil then
     send_idx = reaper.CreateTrackSend(src_tr, dst_tr)
+    if send_idx < 0 then
+      error("REAPER CreateTrackSend failed")
+    end
   end
   reaper.SetTrackSendInfo_Value(src_tr, 0, send_idx, "D_VOL", db_to_linear(vol_db or 0.0))
   reaper.SetTrackSendInfo_Value(src_tr, 0, send_idx, "D_PAN", pan or 0.0)
@@ -1124,7 +1203,8 @@ local function ensure_send(src_tr, dst_tr, vol_db, pan, mode_str, is_sidechain)
   if mode_str == "pre_fx" then smode = 1 elseif mode_str == "pre_fader" then smode = 3 end
   reaper.SetTrackSendInfo_Value(src_tr, 0, send_idx, "I_SENDMODE", smode)
   if is_sidechain then
-    reaper.SetTrackSendInfo_Value(src_tr, 0, send_idx, "I_MIDIFLAGS", 31)
+    local cur_midi = math.floor(reaper.GetTrackSendInfo_Value(src_tr, 0, send_idx, "I_MIDIFLAGS"))
+    reaper.SetTrackSendInfo_Value(src_tr, 0, send_idx, "I_MIDIFLAGS", (cur_midi & (~31)) | 31)
   end
   return send_idx
 end
@@ -1135,9 +1215,11 @@ function HANDLERS.manage_track_send(params)
     local dst_tr, _, dst_nm = resolve_track(params.dest_track)
     if params.action == "remove" then
       local removed = 0
+      local want_dstchan = params.sidechain and 2 or 0
       for s = reaper.GetTrackNumSends(src_tr, 0) - 1, 0, -1 do
         local d = reaper.GetTrackSendInfo_Value(src_tr, 0, s, "P_DESTTRACK")
-        if d == dst_tr then
+        local dc = math.floor(reaper.GetTrackSendInfo_Value(src_tr, 0, s, "I_DSTCHAN"))
+        if d == dst_tr and dc == want_dstchan then
           reaper.RemoveTrackSend(src_tr, 0, s)
           removed = removed + 1
         end
@@ -1222,16 +1304,44 @@ function HANDLERS.import_audio_to_track(params)
 end
 
 function HANDLERS.list_jsfx(_params)
-  local res_dir = reaper.GetResourcePath()
-  local eff_dir = join_path(res_dir, "Effects")
   local found = make_array({})
-  reaper.EnumerateFiles(eff_dir, -1)
-  local i = 0
-  while i < 200 do
-    local fn = reaper.EnumerateFiles(eff_dir, i)
-    if not fn then break end
-    found[#found + 1] = "JS: " .. fn
-    i = i + 1
+  local seen = {}
+
+  local function scan_effects_tree(base_dir, rel_prefix)
+    reaper.EnumerateFiles(base_dir, -1)
+    local fi = 0
+    while fi < 300 and #found < 400 do
+      local fn = reaper.EnumerateFiles(base_dir, fi)
+      if not fn then break end
+      if not fn:match("%.jsfx%-inc$") and not fn:match("%.png$") and not fn:match("%.txt$") then
+        local rel = (rel_prefix ~= "" and (rel_prefix .. "/" .. fn) or fn)
+        local key = rel:lower()
+        if not seen[key] then
+          seen[key] = true
+          found[#found + 1] = "JS: " .. rel
+        end
+      end
+      fi = fi + 1
+    end
+
+    reaper.EnumerateSubdirectories(base_dir, -1)
+    local di = 0
+    while di < 100 and #found < 400 do
+      local sub = reaper.EnumerateSubdirectories(base_dir, di)
+      if not sub then break end
+      local next_rel = (rel_prefix ~= "" and (rel_prefix .. "/" .. sub) or sub)
+      scan_effects_tree(join_path(base_dir, sub), next_rel)
+      di = di + 1
+    end
+  end
+
+  local res_dir = reaper.GetResourcePath()
+  if res_dir and res_dir ~= "" then
+    scan_effects_tree(join_path(res_dir, "Effects"), "")
+  end
+  local exe_dir = reaper.GetExePath()
+  if exe_dir and exe_dir ~= "" then
+    scan_effects_tree(join_path(join_path(exe_dir, "InstallData"), "Effects"), "")
   end
   return { jsfx = found }
 end
@@ -1244,6 +1354,71 @@ function HANDLERS.get_track_fx_chain(params)
     chain[#chain + 1] = dump_fx_summary(tr, f, params.include_all_params and true or false)
   end
   return { track_index = idx1, track_name = nm, fx_chain = chain }
+end
+
+local function ensure_reaeq_band_slot(tr, fx, target_bt, target_bi, claimed_slots)
+  if reaper.TrackFX_SetEQBandEnabled(tr, fx, target_bt, target_bi, true) then
+    -- Mark physical slot corresponding to (target_bt, target_bi) as claimed
+    local total_p = reaper.TrackFX_GetNumParams(tr, fx)
+    for slot = 0, math.floor(total_p / 3) - 1 do
+      local ok_g, bt_out, bi_out = reaper.TrackFX_GetEQParam(tr, fx, slot * 3)
+      if ok_g and bt_out == target_bt and bi_out == target_bi then
+        claimed_slots[slot] = true
+        return true
+      end
+    end
+    return true
+  end
+
+  -- Need to reassign an unclaimed slot (or append a new slot) via BANDTYPE<n>
+  local slot_count = 0
+  while slot_count < 32 do
+    local ok_t = reaper.TrackFX_GetNamedConfigParm(tr, fx, "BANDTYPE" .. tostring(slot_count))
+    if not ok_t then break end
+    slot_count = slot_count + 1
+  end
+
+  local candidate_slot = nil
+  for s = 0, slot_count - 1 do
+    if not claimed_slots[s] then
+      local ok_e, en_val = reaper.TrackFX_GetNamedConfigParm(tr, fx, "BANDENABLED" .. tostring(s))
+      if ok_e and en_val == "0" then
+        candidate_slot = s
+        break
+      end
+    end
+  end
+  if candidate_slot == nil then
+    for s = 0, slot_count - 1 do
+      if not claimed_slots[s] then
+        local norm_gain = reaper.TrackFX_GetParamNormalized(tr, fx, s * 3 + 1)
+        if math.abs(norm_gain - 0.5) < 0.005 then
+          candidate_slot = s
+          break
+        end
+      end
+    end
+  end
+  if candidate_slot == nil then
+    candidate_slot = slot_count
+  end
+
+  -- Probe BANDTYPE codes (0..10) and verify via TrackFX_GetEQParam that ReaEQ reports target_bt
+  local matched = false
+  for code = 0, 10 do
+    reaper.TrackFX_SetNamedConfigParm(tr, fx, "BANDTYPE" .. tostring(candidate_slot), tostring(code))
+    local ok_g, got_bt = reaper.TrackFX_GetEQParam(tr, fx, candidate_slot * 3)
+    if ok_g and got_bt == target_bt then
+      matched = true
+      break
+    end
+  end
+  if not matched then
+    return false
+  end
+  reaper.TrackFX_SetNamedConfigParm(tr, fx, "BANDENABLED" .. tostring(candidate_slot), "1")
+  claimed_slots[candidate_slot] = true
+  return true
 end
 
 function HANDLERS.configure_reaeq(params)
@@ -1260,10 +1435,12 @@ function HANDLERS.configure_reaeq(params)
     end
 
     if params.replace_existing_bands then
-      for btype = 0, 7 do
-        for bidx = 0, 4 do
-          reaper.TrackFX_SetEQBandEnabled(tr, fx, btype, bidx, false)
-        end
+      local s = 0
+      while s < 32 do
+        local ok_t = reaper.TrackFX_GetNamedConfigParm(tr, fx, "BANDTYPE" .. tostring(s))
+        if not ok_t then break end
+        reaper.TrackFX_SetNamedConfigParm(tr, fx, "BANDENABLED" .. tostring(s), "0")
+        s = s + 1
       end
     end
 
@@ -1271,14 +1448,25 @@ function HANDLERS.configure_reaeq(params)
       reaper.TrackFX_SetEQParam(tr, fx, -1, 0, 0, tonumber(params.master_gain_db), false)
     end
 
+    local claimed_slots = {}
     for _, b in ipairs(params.bands or {}) do
       local bt = math.floor(tonumber(b.band_type_id))
       local bi = math.floor(tonumber(b.band_index) or 0)
-      reaper.TrackFX_SetEQBandEnabled(tr, fx, bt, bi, b.enabled ~= false)
-      if b.enabled ~= false then
-        reaper.TrackFX_SetEQParam(tr, fx, bt, bi, 0, tonumber(b.freq_hz), false)
-        reaper.TrackFX_SetEQParam(tr, fx, bt, bi, 1, tonumber(b.gain_db), false)
-        reaper.TrackFX_SetEQParam(tr, fx, bt, bi, 2, tonumber(b.bandwidth_oct), false)
+      local want_en = (b.enabled ~= false)
+      if want_en then
+        local ready = ensure_reaeq_band_slot(tr, fx, bt, bi, claimed_slots)
+        if not ready then
+          error("Failed to allocate ReaEQ band slot for band_type_id=" .. tostring(bt) .. " index=" .. tostring(bi))
+        end
+        local ok_en = reaper.TrackFX_SetEQBandEnabled(tr, fx, bt, bi, true)
+        local ok_f = reaper.TrackFX_SetEQParam(tr, fx, bt, bi, 0, tonumber(b.freq_hz), false)
+        local ok_g = reaper.TrackFX_SetEQParam(tr, fx, bt, bi, 1, tonumber(b.gain_db), false)
+        local ok_q = reaper.TrackFX_SetEQParam(tr, fx, bt, bi, 2, tonumber(b.bandwidth_oct), false)
+        if not (ok_en and ok_f and ok_g and ok_q) then
+          error("ReaEQ parameter write failed for band_type_id=" .. tostring(bt) .. " index=" .. tostring(bi))
+        end
+      else
+        reaper.TrackFX_SetEQBandEnabled(tr, fx, bt, bi, false)
       end
     end
 
@@ -1302,7 +1490,7 @@ function HANDLERS.configure_reacomp(params)
     Bridge.bisect_display(tr, fx, 4, tonumber(params.precomp_ms))
     Bridge.bisect_display(tr, fx, 6, tonumber(params.lowpass_hz))
     Bridge.bisect_display(tr, fx, 7, tonumber(params.hipass_hz))
-    reaper.TrackFX_SetParam(tr, fx, 13, tonumber(params.rms_sec))
+    Bridge.bisect_display(tr, fx, 13, tonumber(params.rms_ms))
     reaper.TrackFX_SetParamNormalized(tr, fx, 14, tonumber(params.knee_norm))
     reaper.TrackFX_SetParamNormalized(tr, fx, 15, tonumber(params.auto_makeup_norm))
     reaper.TrackFX_SetParam(tr, fx, 11, tonumber(params.wet_linear))
@@ -1313,15 +1501,23 @@ function HANDLERS.configure_reacomp(params)
     if params.sidechain_from_track ~= nil and tostring(params.sidechain_from_track) ~= "" then
       local src_tr = resolve_track(params.sidechain_from_track)
       ensure_send(src_tr, tr, 0.0, 0.0, "post_fader", true)
-      -- Select Auxiliary Input L+R on SignIn (param 8) by scanning formatted labels
-      for step = 0, 12 do
-        local probe = step / 12.0
+      -- Select Auxiliary Input L+R on SignIn (param 8), preferring L+R stereo pair
+      local chosen = nil
+      for step = 0, 24 do
+        local probe = step / 24.0
         local _, lbl = reaper.TrackFX_FormatParamValueNormalized(tr, fx, 8, probe, "")
-        if lbl and lbl:lower():find("aux", 1, true) then
-          reaper.TrackFX_SetParamNormalized(tr, fx, 8, probe)
+        local low_lbl = lbl and lbl:lower() or ""
+        if low_lbl:find("aux", 1, true) and low_lbl:find("l+r", 1, true) then
+          chosen = probe
           break
+        elseif chosen == nil and low_lbl:find("aux", 1, true) then
+          chosen = probe
         end
       end
+      if chosen == nil then
+        error("Could not locate Auxiliary Input option on ReaComp detector input")
+      end
+      reaper.TrackFX_SetParamNormalized(tr, fx, 8, chosen)
     end
 
     return {
@@ -1412,7 +1608,7 @@ function HANDLERS.configure_reaverbate(params)
     reaper.TrackFX_SetParam(tr, fx, 1, tonumber(params.dry_linear))
     Bridge.bisect_display(tr, fx, 2, tonumber(params.room_size))
     Bridge.bisect_display(tr, fx, 3, tonumber(params.dampening))
-    Bridge.bisect_display(tr, fx, 4, tonumber(params.stereo_width) * 100.0)
+    Bridge.bisect_display(tr, fx, 4, tonumber(params.stereo_width))
     Bridge.bisect_display(tr, fx, 5, tonumber(params.initial_delay_ms))
     Bridge.bisect_display(tr, fx, 6, tonumber(params.lowpass_hz))
     Bridge.bisect_display(tr, fx, 7, tonumber(params.hipass_hz))
@@ -1429,6 +1625,7 @@ function HANDLERS.manage_fx(params)
   return with_undo("Manage FX: " .. tostring(params.action), function()
     local tr, idx1, nm = resolve_track(params.track)
     local act = params.action
+    local fxc = reaper.TrackFX_GetCount(tr)
     if act == "add" then
       local fx = reaper.TrackFX_AddByName(tr, tostring(params.fx_name), false, -1)
       if fx < 0 then
@@ -1436,6 +1633,7 @@ function HANDLERS.manage_fx(params)
       end
       return { track_index = idx1, track_name = nm, fx = dump_fx_summary(tr, fx, false) }
     elseif act == "remove" then
+      if params.fx_index == nil then error("fx_index is required for action='remove'") end
       local fx = math.floor(tonumber(params.fx_index))
       local ok = reaper.TrackFX_Delete(tr, fx)
       if not ok then
@@ -1443,12 +1641,24 @@ function HANDLERS.manage_fx(params)
       end
       return { track_index = idx1, removed_fx_index = fx }
     elseif act == "set_enabled" then
+      if params.fx_index == nil or params.enabled == nil then
+        error("fx_index and enabled (boolean) are required for action='set_enabled'")
+      end
       local fx = math.floor(tonumber(params.fx_index))
+      if fx < 0 or fx >= fxc then
+        error("fx_index " .. tostring(fx) .. " out of range")
+      end
       reaper.TrackFX_SetEnabled(tr, fx, params.enabled and true or false)
       return { track_index = idx1, fx_index = fx, enabled = reaper.TrackFX_GetEnabled(tr, fx) }
     elseif act == "move" then
+      if params.fx_index == nil or params.dest_index == nil then
+        error("fx_index and dest_index are required for action='move'")
+      end
       local src_fx = math.floor(tonumber(params.fx_index))
       local dst_fx = math.floor(tonumber(params.dest_index))
+      if src_fx < 0 or src_fx >= fxc or dst_fx < 0 or dst_fx >= fxc then
+        error("fx_index or dest_index out of range")
+      end
       reaper.TrackFX_CopyToTrack(tr, src_fx, tr, dst_fx, true)
       return { track_index = idx1, moved_from = src_fx, moved_to = dst_fx }
     end
@@ -1490,10 +1700,11 @@ function HANDLERS.render_stem_temp(params)
   local is_master = (tr == reaper.GetMasterTrack(0))
   local stage = params.stage or "post_fx"
 
+  -- RENDER_SETTINGS: 0 = Master mix; (2 | 8192) = Selected track stems only, pre-fader (isolates FX chain input/output!)
   local info = execute_render_guarded({
     output_path = params.output_path,
     format_b64 = WAV_32F_B64,
-    render_settings = is_master and 0 or 3, -- 0=Master mix, 3=Selected tracks (stems)
+    render_settings = is_master and 0 or (2 | 8192),
     start_sec = params.start_sec,
     end_sec = params.end_sec,
     setup_tracks = function()
@@ -1522,6 +1733,7 @@ function HANDLERS.render_mix(params)
     start_sec = params.start_sec,
     end_sec = params.end_sec,
     sample_rate = params.sample_rate,
+    normalize_lufs = params.normalize_lufs,
   })
   return info
 end
@@ -1549,7 +1761,9 @@ function HANDLERS.render_stems(params)
   local used_names = {}
   for _, ref in ipairs(track_refs) do
     local tr, idx1, nm = resolve_track(ref)
-    local safe = (nm ~= "" and nm or ("Track_" .. tostring(idx1))):gsub("[^%w%-%_ ]", "_")
+    -- Preserve UTF-8 accented letters while replacing illegal Windows filesystem chars
+    local safe = (nm ~= "" and nm or ("Track_" .. tostring(idx1))):gsub('[%z\1-\31<>:"/\\|%?%*]', "_"):gsub("^%s+", ""):gsub("%s+$", "")
+    if safe == "" then safe = "Track_" .. tostring(idx1) end
     used_names[safe] = (used_names[safe] or 0) + 1
     local stem_label = used_names[safe] == 1 and safe or (safe .. "_" .. tostring(used_names[safe]))
     local out_file = join_path(out_dir, stem_label .. ".wav")
@@ -1557,7 +1771,7 @@ function HANDLERS.render_stems(params)
     local r = execute_render_guarded({
       output_path = out_file,
       format_b64 = WAV_24P_B64,
-      render_settings = 3,
+      render_settings = 2, -- Stems only (post-fader)
       setup_tracks = function()
         reaper.SetOnlyTrackSelected(tr)
       end,

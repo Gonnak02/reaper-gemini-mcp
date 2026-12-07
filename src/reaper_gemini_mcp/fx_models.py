@@ -262,7 +262,7 @@ def build_reacomp_payload(
         "release_ms": max(0.0, min(5000.0, float(release_ms))),
         "knee_db": max(0.0, min(24.0, float(knee_db))),
         "knee_norm": reacomp_knee_to_norm(knee_db),
-        "rms_sec": max(0.0, min(1.0, float(rms_ms) / 1000.0)),
+        "rms_ms": max(0.0, min(1000.0, float(rms_ms))),
         "precomp_ms": max(0.0, min(250.0, float(precomp_ms))),
         "hipass_hz": max(0.0, min(20000.0, float(hipass_hz))),
         "lowpass_hz": max(20.0, min(20000.0, float(lowpass_hz))),
@@ -335,11 +335,14 @@ def build_readelay_payload(
     stereo_width: float = 1.0,
     fx_index: int | None = None,
 ) -> dict[str, Any]:
+    if time_ms is not None and eighth_notes is not None:
+        raise ValueError("Specify either time_ms or eighth_notes for ReaDelay, not both.")
     if time_ms is None and eighth_notes is None:
         eighth_notes = 2.0  # Default quarter-note synced echo
     use_musical = eighth_notes is not None and float(eighth_notes) > 0.0
     musical_raw = max(0.0, min(1.0, float(eighth_notes or 0.0) / 256.0)) if use_musical else 0.0
-    free_time_ms = 0.0 if use_musical else max(0.0, min(10000.0, float(time_ms or 100.0)))
+    raw_time_ms = 100.0 if time_ms is None else float(time_ms)
+    free_time_ms = 0.0 if use_musical else max(0.0, min(10000.0, raw_time_ms))
 
     return {
         "track": track,

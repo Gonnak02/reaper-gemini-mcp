@@ -145,3 +145,42 @@ def test_stdio_subprocess_handshake(tmp_path):
                 assert payload["connected"] is False
 
     asyncio.run(_probe())
+
+
+def test_duplicate_track_names_masking_cleanup_and_strict_validations(live_env, tmp_path):
+    mcp, bridge, client, _ = live_env
+    # Add two identically named tracks ("Guitar") to verify no WAV leak or dropped track
+    bridge.tracks.append({"index": 4, "name": "Guitar", "volume_db": 0.0, "pan": -0.5, "mute": False, "solo": False, "fx": []})
+    bridge.tracks.append({"index": 5, "name": "Guitar", "volume_db": 0.0, "pan": 0.5, "mute": False, "solo": False, "fx": []})
+
+    masking = _call_tool(mcp, "analyze_mix_masking", {})
+    assert masking["ok"] is True
+    guitar_entries = [t for t in masking["analyzed_tracks"] if "Guitar" in t]
+    assert len(guitar_entries) == 2
+    assert list(client.renders_dir.glob("*.wav")) == []
+
+    # render_mix supports normalize_lufs and auto-normalizes .wav suffix
+    mix_out = _call_tool(
+        mcp,
+        "render_mix",
+        {"output_path": str(tmp_path / "final_master"), "normalize_lufs": -14.0},
+    )
+    assert mix_out["ok"] is True
+    last_op, last_params = bridge.recorded_ops[-1]
+    assert last_op == "render_mix"
+    assert last_params["output_path"].endswith(".wav")
+    assert last_params["normalize_lufs"] == -14.0
+
+    # manage_fx allows "VST: ReaEQ (Cockos)" and rejects non-Cockos "Reaktor"
+    ok_fx = _call_tool(mcp, "manage_fx", {"track": "Vocal", "action": "add", "fx_name": "VST: ReaEQ (Cockos)"})
+    assert ok_fx["ok"] is True
+    bad_fx = _call_tool(mcp, "manage_fx", {"track": "Vocal", "action": "add", "fx_name": "Reaktor 6"})
+    assert bad_fx["ok"] is False
+
+    # manage_track_send validates mode
+    bad_send = _call_tool(
+        mcp,
+        "manage_track_send",
+        {"source_track": "Vocal", "dest_track": "Bass", "mode": "invalid_mode"},
+    )
+    assert bad_send["ok"] is False

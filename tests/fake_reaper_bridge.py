@@ -114,8 +114,16 @@ class FakeReaperBridge:
             return {"id": req_id, "ok": True, "data": {"tempo_bpm": 120.0, "tracks": self.tracks}}
         if op == "render_stem_temp":
             out = Path(params["output_path"])
-            self._write_synthetic_wav(out, params.get("track", "master"), params.get("stage", "post_fx"))
-            return {"id": req_id, "ok": True, "data": {"output_path": str(out), "track_name": str(params.get("track", "Master"))}}
+            tr_ref = params.get("track", "master")
+            resolved_name = str(tr_ref)
+            if isinstance(tr_ref, int) and 1 <= tr_ref <= len(self.tracks):
+                resolved_name = self.tracks[tr_ref - 1]["name"]
+            self._write_synthetic_wav(out, tr_ref, params.get("stage", "post_fx"))
+            return {
+                "id": req_id,
+                "ok": True,
+                "data": {"output_path": str(out), "track_index": tr_ref, "track_name": resolved_name},
+            }
         if op == "create_track":
             idx = len(self.tracks) + 1
             tr = {"index": idx, "name": params["name"], "volume_db": 0.0, "pan": 0.0, "mute": False, "solo": False, "fx": []}

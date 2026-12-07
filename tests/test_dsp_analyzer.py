@@ -121,3 +121,50 @@ def test_compare_pre_post_analysis_delta():
     assert delta["clipping_introduced"] is False
     assert delta["level_matched_within_1db"] is True
     assert delta["low_mid_mud_delta_db"] == -3.5
+
+
+def test_ultra_short_under_50ms_and_zero_sample_clips_do_not_crash(tmp_path):
+    sr = 48000
+    # 20 ms drum transient (< 50 ms frame window)
+    t = np.linspace(0, 0.02, int(sr * 0.02), endpoint=False)
+    one_shot = (0.6 * np.sin(2 * np.pi * 180.0 * t)).astype(np.float32)
+    wav_20ms = tmp_path / "hit_20ms.wav"
+    sf.write(wav_20ms, one_shot, sr, subtype="FLOAT")
+
+    res_short = analyze_audio_file(wav_20ms)
+    assert res_short["levels"]["peak_dbfs"] > -10.0
+    assert res_short["levels"]["lufs_integrated"] is None
+    json.dumps(res_short, allow_nan=False)
+
+    # 1-sample near-empty WAV
+    wav_1 = tmp_path / "tiny_1sample.wav"
+    sf.write(wav_1, np.zeros((1, 1), dtype=np.float32), sr, subtype="FLOAT")
+    res_tiny = analyze_audio_file(wav_1)
+    assert res_tiny["levels"]["peak_dbfs"] == -120.0
+    json.dumps(res_tiny, allow_nan=False)
+
+
+def test_compare_pre_post_handles_exact_zero_dbtp():
+    pre = {
+        "levels": {
+            "lufs_integrated": -14.0,
+            "true_peak_dbtp": 0.0,
+            "active_rms_dbfs": -14.0,
+            "crest_factor_db": 14.0,
+            "clipped_samples": 0,
+        },
+        "spectrum_and_eq": {"bands_db": {"low_mids_mud": -6.0}, "resonances": []},
+    }
+    post = {
+        "levels": {
+            "lufs_integrated": -14.0,
+            "true_peak_dbtp": -1.0,
+            "active_rms_dbfs": -14.0,
+            "crest_factor_db": 13.0,
+            "clipped_samples": 0,
+        },
+        "spectrum_and_eq": {"bands_db": {"low_mids_mud": -6.0}, "resonances": []},
+    }
+    delta = compare_pre_post_analysis(pre, post)
+    assert delta["true_peak_delta_db"] == -1.0
+    assert delta["clipping_resolved"] is True

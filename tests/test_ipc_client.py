@@ -84,3 +84,22 @@ def test_sanitize_json_numbers_replaces_nan_and_inf():
     cleaned = sanitize_json_numbers(payload)
     assert cleaned == {"a": None, "b": None, "c": [1.5, None]}
     json.dumps(cleaned, allow_nan=False)
+
+
+def test_heartbeat_rename_race_retries_when_tmp_present(tmp_path):
+    client = IPCClient(ipc_dir=tmp_path)
+    client.ensure_dirs()
+    hb_tmp = tmp_path / "heartbeat.json.tmp"
+    hb_json = tmp_path / "heartbeat.json"
+    payload = json.dumps({"timestamp": time.time(), "reaper_version": "7.86"})
+    hb_tmp.write_text(payload, encoding="utf-8")
+
+    def complete_rename():
+        time.sleep(0.01)
+        hb_tmp.replace(hb_json)
+
+    t = threading.Thread(target=complete_rename, daemon=True)
+    t.start()
+    hb = client.get_heartbeat()
+    assert hb is not None
+    assert hb["reaper_version"] == "7.86"

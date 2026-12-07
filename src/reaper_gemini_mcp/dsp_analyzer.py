@@ -106,12 +106,52 @@ def _compute_lufs(data: np.ndarray, sr: int) -> tuple[float | None, float | None
     return integrated_out, short_term_max
 
 
+def _framed_rms(arr: np.ndarray, win_len: int) -> np.ndarray:
+    """Compute per-frame RMS safely even when 0 <= len(arr) < win_len."""
+    if arr.size == 0:
+        return np.array([0.0], dtype=np.float64)
+    if len(arr) < win_len:
+        return np.array([math.sqrt(float(np.mean(arr ** 2)) + EPS)], dtype=np.float64)
+    n_frames = len(arr) // win_len
+    reshaped = arr[: n_frames * win_len].reshape(n_frames, win_len)
+    return np.sqrt(np.mean(reshaped ** 2, axis=1) + EPS)
+
+
 def _extract_active_signal_and_gate(
     mono: np.ndarray, sr: int, peak_dbfs: float
 ) -> tuple[np.ndarray, dict[str, Any], dict[str, Any]]:
+    if mono.size == 0 or sr <= 0:
+        return (
+            mono,
+            {
+                "noise_floor_dbfs": FLOOR_DB,
+                "signal_floor_dbfs": FLOOR_DB,
+                "snr_db": 0.0,
+                "gate_status": "clean_digital_silence",
+                "recommended_reagate": None,
+            },
+            {
+                "active_rms_dbfs": FLOOR_DB,
+                "active_crest_db": 0.0,
+                "transient_to_body_db": 0.0,
+                "dynamic_spread_db": 0.0,
+                "median_inter_onset_ms": 350.0,
+                "recommended_reacomp": {
+                    "threshold_db": -18.0,
+                    "ratio": 2.0,
+                    "attack_ms": 15.0,
+                    "release_ms": 120.0,
+                    "knee_db": 6.0,
+                },
+            },
+        )
+
     frame_len = max(64, int(sr * 0.05))  # 50 ms frames
-    n_frames = max(1, len(mono) // frame_len)
-    padded = mono[: n_frames * frame_len].reshape(n_frames, frame_len)
+    if len(mono) < frame_len:
+        padded = mono.reshape(1, -1)
+    else:
+        n_frames = len(mono) // frame_len
+        padded = mono[: n_frames * frame_len].reshape(n_frames, frame_len)
     frame_rms = np.sqrt(np.mean(padded ** 2, axis=1) + EPS)
     frame_db = np.maximum(FLOOR_DB, 20.0 * np.log10(np.maximum(frame_rms, 1e-6)))
 
@@ -138,18 +178,14 @@ def _extract_active_signal_and_gate(
 
     # Fast 5 ms envelope vs slow 50 ms RMS for transient detection
     fast_len = max(16, int(sr * 0.005))
-    n_fast = max(1, len(active_mono) // fast_len)
-    fast_rms = np.sqrt(
-        np.mean(active_mono[: n_fast * fast_len].reshape(n_fast, fast_len) ** 2, axis=1) + EPS
-    )
+    fast_rms = _framed_rms(active_mono, fast_len)
     fast_p98_db = _amp_to_db(float(np.percentile(fast_rms, 98)))
     transient_to_body_db = round(max(0.0, fast_p98_db - active_rms_db), 2)
     is_percussive = transient_to_body_db >= 7.5
 
     # Inter-onset timing from positive energy flux on 10 ms hop
     hop_len = max(32, int(sr * 0.01))
-    n_hops = max(1, len(mono) // hop_len)
-    env_10ms = np.sqrt(np.mean(mono[: n_hops * hop_len].reshape(n_hops, hop_len) ** 2, axis=1))
+    env_10ms = _framed_rms(mono, hop_len)
     flux = np.maximum(0.0, np.diff(env_10ms, prepend=env_10ms[0]))
     flux_max = float(np.max(flux))
     median_inter_onset_ms = 350.0
@@ -454,8 +490,10 @@ def compare_pre_post_analysis(pre: dict[str, Any], post: dict[str, Any]) -> dict
 
     pre_clips = int(pre_lvl.get("clipped_samples") or 0)
     post_clips = int(post_lvl.get("clipped_samples") or 0)
-    pre_tp = float(pre_lvl.get("true_peak_dbtp") or FLOOR_DB)
-    post_tp = float(post_lvl.get("true_peak_dbtp") or FLOOR_DB)
+    raw_pre_tp = pre_lvl.get("true_peak_dbtp")
+    raw_post_tp = post_lvl.get("true_peak_dbtp")
+    pre_tp = float(raw_pre_tp) if raw_pre_tp is not None else FLOOR_DB
+    post_tp = float(raw_post_tp) if raw_post_tp is not None else FLOOR_DB
 
     pre_mud = pre_spec.get("bands_db", {}).get("low_mids_mud")
     post_mud = post_spec.get("bands_db", {}).get("low_mids_mud")

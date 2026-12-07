@@ -82,3 +82,15 @@ def test_reaeq_and_readelay_and_other_payload_validation():
 
     with pytest.raises(ValueError, match="band_type"):
         build_reaeq_payload(track=1, bands=[{"band_type": "invalid_filter", "freq_hz": 100.0}])
+
+
+def test_reacomp_passes_rms_ms_and_readelay_preserves_zero_time_ms():
+    comp = build_reacomp_payload(track="Vocal", threshold_db=-12.0, ratio=3.0, rms_ms=5.0)
+    assert comp["rms_ms"] == 5.0
+
+    dly_zero = build_readelay_payload(track="Haas", time_ms=0.0)
+    assert dly_zero["use_musical"] is False
+    assert dly_zero["free_time_ms"] == 0.0
+
+    with pytest.raises(ValueError, match="time_ms.*eighth_notes"):
+        build_readelay_payload(track="Delay", time_ms=120.0, eighth_notes=2.0)

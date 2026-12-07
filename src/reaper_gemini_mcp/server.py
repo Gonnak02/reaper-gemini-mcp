@@ -44,6 +44,7 @@ def _json_tool(fn: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any
             BridgeCommandError,
             TimeoutError,
             ValueError,
+            TypeError,
             OSError,
             RuntimeError,
         ) as exc:
@@ -275,6 +276,9 @@ def create_mcp_server(ipc_client: IPCClient | None = None) -> FastMCP:
         """Create, update, or remove a track send. Set sidechain=True to route into dest channels 3/4."""
         if action not in ("create_or_update", "remove"):
             raise ValueError("action must be 'create_or_update' or 'remove'.")
+        valid_modes = {"post_fader", "pre_fx", "pre_fader"}
+        if mode not in valid_modes:
+            raise ValueError(f"mode must be one of {sorted(valid_modes)}.")
         data = client.call(
             "manage_track_send",
             {
@@ -377,7 +381,7 @@ def create_mcp_server(ipc_client: IPCClient | None = None) -> FastMCP:
         else:
             proj = client.call("get_project_state", {"include_items": False, "include_fx": False})
             target_tracks = [
-                t["name"] or t["index"]
+                t["index"]
                 for t in proj.get("tracks", [])
                 if not t.get("mute", False) and not t.get("is_folder", False)
             ][:12]
@@ -390,10 +394,12 @@ def create_mcp_server(ipc_client: IPCClient | None = None) -> FastMCP:
                 "note": "Need at least 2 active tracks to compute cross-track masking.",
             }
 
+        allocated_wavs: list[Path] = []
         temp_files: dict[str, Path] = {}
         try:
             for tr in target_tracks:
                 wav = client.new_render_path(prefix="mask")
+                allocated_wavs.append(wav)
                 info = client.call(
                     "render_stem_temp",
                     {
@@ -405,12 +411,20 @@ def create_mcp_server(ipc_client: IPCClient | None = None) -> FastMCP:
                     },
                     timeout_sec=120.0,
                 )
-                label = str(info.get("track_name") or tr)
+                base_label = str(info.get("track_name") or tr)
+                label = base_label
+                if label in temp_files:
+                    suffix_idx = info.get("track_index", tr)
+                    label = f"{base_label} (#{suffix_idx})"
+                    dup_n = 2
+                    while label in temp_files:
+                        label = f"{base_label} (#{suffix_idx}_{dup_n})"
+                        dup_n += 1
                 temp_files[label] = wav
             masking = compute_cross_track_masking(temp_files)
             return {"ok": True, **masking}
         finally:
-            for f in temp_files.values():
+            for f in allocated_wavs:
                 f.unlink(missing_ok=True)
 
     @mcp.tool()
@@ -645,10 +659,44 @@ def create_mcp_server(ipc_client: IPCClient | None = None) -> FastMCP:
         if action == "add":
             if not fx_name:
                 raise ValueError("fx_name is required when action='add'.")
-            upper = fx_name.strip().upper()
-            if not (upper.startswith("REA") or upper.startswith("JS:")):
+            cleaned = fx_name.strip()
+            upper = cleaned.upper()
+            for prefix in ("VST3:", "VST3I:", "VST:", "VSTI:"):
+                if upper.startswith(prefix):
+                    cleaned = cleaned[len(prefix) :].strip()
+                    upper = cleaned.upper()
+                    break
+            if upper.endswith("(COCKOS)"):
+                cleaned = cleaned[: -len("(COCKOS)")].strip()
+                upper = cleaned.upper()
+            cockos_whitelist = {
+                "REAEQ",
+                "REACOMP",
+                "REAGATE",
+                "REALIMIT",
+                "REAXCOMP",
+                "READELAY",
+                "REAVERBATE",
+                "REAVERB",
+                "REAPITCH",
+                "REATUNE",
+                "REASYNTH",
+                "REAFIR",
+                "REACONTROLMIDI",
+                "REASURROUNDPAN",
+                "REASTREAM",
+                "REACAST",
+                "REAINSTALL",
+                "REANINJAM",
+                "REASAMPLOMATIC5000",
+                "REASYNDROME",
+                "REAVOICE",
+                "REAVOCODE",
+            }
+            is_jsfx = fx_name.strip().upper().startswith("JS:")
+            if not (is_jsfx or upper in cockos_whitelist):
                 raise ValueError(
-                    f"Only native REAPER Cockos ('Rea*') and stock JSFX ('JS:*') plugins are allowed; got '{fx_name}'."
+                    f"Only native REAPER Cockos plugins (ReaEQ, ReaComp, etc.) and stock JSFX ('JS:*') are allowed; got '{fx_name}'."
                 )
         data = client.call(
             "manage_fx",
@@ -691,12 +739,19 @@ def create_mcp_server(ipc_client: IPCClient | None = None) -> FastMCP:
         start_sec: float | None = None,
         end_sec: float | None = None,
         sample_rate: int | None = None,
+        normalize_lufs: float | None = None,
     ) -> dict[str, Any]:
         """Render the Master Mix to output_path (.wav). bounds in ('entire_project', 'time_selection', 'custom_range')."""
         valid_bounds = {"entire_project", "time_selection", "custom_range"}
         if bounds not in valid_bounds:
             raise ValueError(f"bounds must be one of {sorted(valid_bounds)}.")
-        out = Path(output_path).resolve()
+        if bounds == "custom_range":
+            if start_sec is None or end_sec is None or not (0.0 <= float(start_sec) < float(end_sec)):
+                raise ValueError("bounds='custom_range' requires 0 <= start_sec < end_sec.")
+        out = Path(output_path).expanduser().resolve()
+        if out.suffix and out.suffix.lower() != ".wav":
+            raise ValueError(f"render_mix outputs WAV files (.wav); got suffix '{out.suffix}'.")
+        out = out.with_suffix(".wav")
         out.parent.mkdir(parents=True, exist_ok=True)
         data = client.call(
             "render_mix",
@@ -706,6 +761,7 @@ def create_mcp_server(ipc_client: IPCClient | None = None) -> FastMCP:
                 "start_sec": start_sec,
                 "end_sec": end_sec,
                 "sample_rate": sample_rate,
+                "normalize_lufs": normalize_lufs,
             },
             timeout_sec=180.0,
         )

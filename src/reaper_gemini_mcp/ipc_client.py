@@ -79,12 +79,17 @@ class IPCClient:
         self.responses_dir.mkdir(parents=True, exist_ok=True)
         self.renders_dir.mkdir(parents=True, exist_ok=True)
 
-    def _read_json_with_retry(self, path: Path, attempts: int = 3) -> dict[str, Any] | None:
+    def _read_json_with_retry(self, path: Path, attempts: int = 4) -> dict[str, Any] | None:
+        tmp_sibling = path.with_name(path.name + ".tmp")
+        tmp_alt = path.with_suffix(".tmp")
         for idx in range(attempts):
             try:
                 raw = path.read_text(encoding="utf-8")
                 return json.loads(raw)
             except FileNotFoundError:
+                if idx + 1 < attempts and (tmp_sibling.exists() or tmp_alt.exists()):
+                    time.sleep(0.015)
+                    continue
                 return None
             except (PermissionError, OSError, json.JSONDecodeError):
                 if idx + 1 < attempts:

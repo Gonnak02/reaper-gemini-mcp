@@ -157,3 +157,37 @@ def test_lua_bridge_block_and_bracket_balance():
 
     assert open_ends == 0, f"Unbalanced Lua blocks: open_ends={open_ends}"
     assert open_repeats == 0, f"Unbalanced Lua repeat/until: open_repeats={open_repeats}"
+
+
+def test_lua_bridge_critical_fixes_reaeq_render_settings_reaverbate_snapshots_and_jsfx():
+    lua_src = BRIDGE_LUA.read_text(encoding="utf-8")
+
+    # 1. ReaEQ dynamic slot reassignment via BANDTYPE / BANDENABLED
+    assert "TrackFX_GetNamedConfigParm" in lua_src
+    assert "TrackFX_SetNamedConfigParm" in lua_src
+    assert "BANDTYPE" in lua_src
+    assert "BANDENABLED" in lua_src
+
+    # 2. Stem rendering uses RENDER_SETTINGS 2 (stems only) and 8192 (pre-fader), never 3 (master+stems)
+    assert "render_settings = 3" not in lua_src
+    assert "is_master and 0 or 3" not in lua_src
+    assert "8192" in lua_src
+    assert "RENDER_NORMALIZE" in lua_src
+    assert "RENDER_DITHER" in lua_src
+
+    # 3. ReaVerbate stereo_width is not multiplied by 100.0
+    assert "stereo_width) * 100" not in lua_src
+
+    # 4. ReaComp RMS size uses params.rms_ms via bisect_display
+    assert "params.rms_ms" in lua_src
+
+    # 5. list_jsfx recursively scans InstallData/Effects and subdirectories
+    assert "EnumerateSubdirectories" in lua_src
+    assert "GetExePath" in lua_src
+
+    # 6. mix_snapshot captures Master track and FX GUIDs
+    assert "TrackFX_GetFXGUID" in lua_src
+
+    # 7. manage_project guards unsaved dirty project before Main_openProject and passes flag 8 on SaveProjectEx
+    assert "IsProjectDirty" in lua_src
+    assert "Main_SaveProjectEx(0, params.path, 8)" in lua_src
