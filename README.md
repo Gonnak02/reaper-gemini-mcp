@@ -27,7 +27,7 @@ Bidirectional **Model Context Protocol (MCP)** connector and **Acoustic DSP Mixi
 
 ## Install Tutorial & Quick Start
 
-> 📖 **New user? Follow the complete step-by-step [Install Tutorial](Install%20Tutorial.md)** (covers prerequisites, first-time REAPER setup, Antigravity / Claude Desktop / Cursor configuration, Rea Ai Plus setup, and troubleshooting).
+> 📖 **New user? Follow the complete step-by-step [Install Tutorial](Install%20Tutorial.md)** (covers prerequisites, first-time REAPER setup, Antigravity / Claude Desktop / Cursor configuration, and troubleshooting).
 
 ### 1. Install the REAPER Bridge and Register with Antigravity / MCP Client
 Run:
@@ -70,47 +70,9 @@ The installer automatically:
 
 ---
 
-## Rea Ai Plus — Dedicated Desktop AI Chat Client for REAPER
-
-**Rea Ai Plus** (`src/rea_ai_plus/`) is a standalone desktop studio AI chat client wired directly to all **28 REAPER MCP tools**:
-
-- **Studio-Grade AI Chat Interface (8 Languages):**
-  - Prominent **Rea Ai Plus** branding in the top-left header and an **8-language** selector in the top-right (`English (US)`, `Português`, `Español`, `Русский`, `日本語`, `한국어`, `简体中文`, `Deutsch`).
-  - **Inline Visual DSP Charts:** Real-time logarithmic SVG `ReaEQ` frequency-response curve (`20 Hz – 20 kHz`) alongside visual meters for **Integrated LUFS**, **True Peak dBTP**, **Phase Correlation**, and detected resonance badges.
-  - **A/B Mix Snapshot Comparator & Floating Window Mode:** Quick `Save A / Recall A / Save B / Recall B` buttons in the sidebar plus an **Always-on-Top (`📌`)** toggle to float over REAPER.
-  - **Safe Mode (`🛡️`), Voice Input (`🎙️`), and Mix Reports (`.md`):** Interactive user confirmation before destructive operations (`delete_track`, `render_mix`), *Push-to-Talk* voice dictation, and one-click export of technical session & mixing reports in Markdown.
-  - **REAPER Auto-Start (`__startup.lua`):** One-click setup so the Lua Bridge starts automatically whenever REAPER launches.
-- **Full Support for Official & Third-Party LLM APIs (True SSE Streaming):**
-  - Built-in presets for **Google Gemini**, **OpenAI**, **Anthropic Claude**, **OpenRouter (300+ models)**, **Groq**, **DeepSeek**, **xAI (Grok)**, and **Ollama / LM Studio (keyless local AI)**.
-  - **`+ Add Third-Party API`** modal with **`🔄 Load Models`** (automatic `/models` discovery) and **`⚡ Test Connection`**.
-  - API keys encrypted at rest via **Windows DPAPI** in `%LOCALAPPDATA%\ReaAiPlus` and local server protected against CSRF via `X-Rea-Token`.
-
-### Launching Rea Ai Plus
-
-- **Double-click on Windows:** run [`Rea Ai Plus.bat`](Rea%20Ai%20Plus.bat) from the repository root.
-- **From the terminal:**
-  ```powershell
-  .\.venv\Scripts\python.exe -m rea_ai_plus.main
-  ```
-
-### Packaging & Distributing to Other Users
-
-To build a standalone Windows distribution (`dist/ReaAiPlus-Windows-x64.zip` bundling `ReaAiPlus.exe`, the web UI, the mixing skill, and the REAPER Lua script—no Python installation required on the end user's machine):
-
-```powershell
-uv run --with pyinstaller python scripts/build_rea_ai_plus.py --exe
-```
-
-On the end user's Windows PC:
-1. Extract the `.zip` archive and launch `ReaAiPlus.exe`.
-2. In the left sidebar, click **`🔌 Install Bridge in REAPER`** and run `Reaper Gemini MCP Bridge` in REAPER's Action List (`?`).
-3. Click **`APIs & Third-Party`** in the top bar, configure your preferred API key or local LLM endpoint, click **`⚡ Test Connection`**, and start mixing!
-
----
-
 ## Additional Technical Documentation
 
-- **[`Install Tutorial.md`](Install%20Tutorial.md)** — Complete step-by-step installation guide for brand-new users (MCP clients + Rea Ai Plus + troubleshooting).
+- **[`Install Tutorial.md`](Install%20Tutorial.md)** — Complete step-by-step installation guide for brand-new users (MCP clients + troubleshooting).
 - [`docs/superpowers/specs/2026-12-06-reaper-gemini-mcp-design.md`](docs/superpowers/specs/2026-12-06-reaper-gemini-mcp-design.md) — Full system architecture, IPC specification, native FX calibration formulas, and DSP design.
 - [`docs/superpowers/plans/2026-12-06-reaper-gemini-mcp.md`](docs/superpowers/plans/2026-12-06-reaper-gemini-mcp.md) — Task-by-task engineering implementation plan.
 - [`.agents/skills/reaper-mix-engineer/SKILL.md`](.agents/skills/reaper-mix-engineer/SKILL.md) — Measurement-first acoustic mixing workflow skill.

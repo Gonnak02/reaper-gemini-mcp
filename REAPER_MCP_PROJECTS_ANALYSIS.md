@@ -181,4 +181,4 @@ Consolidated technical reference compiled from direct source inspection of the r
 | **Dependencies** | Python 3.10+, `uvx`, `numpy`, `scipy`, `pyloudnorm` | REAPER 7+, Python 3.10+, `python-reapy`, `librosa` | REAPER 7+, ReaImGui, `reaper_mbriggs_helper` binary |
 
 > **How `reaper-gemini-mcp` Combines the Best of All Three:**
-> `reaper-gemini-mcp` bridges a **zero-dependency embedded Lua 5.4 in-DAW daemon** (like ReaAssist, avoiding `python-reapy` and C++ builds) with an **external `uv`-managed `FastMCP` server and `scipy`/`numpy`/`pyloudnorm` DSP engine** (capable of both **pre-FX and post-FX 32-bit float stem analysis**, cross-track spectral unmasking, and exact native plugin calibration) **plus** the optional standalone **Rea Ai Plus** desktop studio chat app.
+> `reaper-gemini-mcp` bridges a **zero-dependency embedded Lua 5.4 in-DAW daemon** (like ReaAssist, avoiding `python-reapy` and C++ builds) with an **external `uv`-managed `FastMCP` server and `scipy`/`numpy`/`pyloudnorm` DSP engine** (capable of both **pre-FX and post-FX 32-bit float stem analysis**, cross-track spectral unmasking, and exact native plugin calibration).
